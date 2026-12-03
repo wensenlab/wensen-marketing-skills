@@ -399,6 +399,10 @@ def update_readme_matrix(skills_meta: list[dict], dry_run: bool = False) -> bool
     else:
         updated_content = content + "\n\n## 📂 专区技能矩阵清单 (Skills Matrix)\n\n" + new_matrix_text + "\n"
         
+    # 数量声明与完整矩阵同步更新，避免增减技能后文档计数过期。
+    count = len(skills_meta)
+    updated_content = re.sub(r"Skills-\d+%20Ready", f"Skills-{count}%20Ready", updated_content)
+    updated_content = re.sub(r"通过 \d+ 个经过实战检验的 Agent Skills", f"通过 {count} 个经过实战检验的 Agent Skills", updated_content)
     if updated_content != content:
         if not dry_run:
             write_text(README_PATH, updated_content)
@@ -545,7 +549,6 @@ def run_sync(target_skill: str = None, dry_run: bool = False, delay: int = 2) ->
     print(f"[{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}] === WenSenLab 营销技能专区自动同步巡检 ===")
     
     changed_skills = []
-    skills_meta = []
     
     for item in skills_list:
         name = item["name"]
@@ -555,22 +558,12 @@ def run_sync(target_skill: str = None, dry_run: bool = False, delay: int = 2) ->
         src_skill_dir = source_root / name
         dest_skill_dir = REPO_DIR / "skills" / name
         
-        if not src_skill_dir.is_dir():
-            print(f"[-] [缺失] 本地未找到技能目录: {src_skill_dir}")
+        if not (src_skill_dir / "SKILL.md").is_file():
+            print(f"[-] [缺失] 本地未找到技能入口: {src_skill_dir / 'SKILL.md'}")
             continue
             
         fm = parse_frontmatter(src_skill_dir / "SKILL.md")
         version = fm.get("metadata", {}).get("version") if isinstance(fm.get("metadata"), dict) else fm.get("version", "v1.0.0")
-        desc = fm.get("description", item.get("category", "营销策略分析"))
-        
-        meta = {
-            "name": name,
-            "version": version,
-            "description": desc,
-            "category": item.get("category", "营销策略")
-        }
-        skills_meta.append(meta)
-        
         mod_count, del_count, same_count = sync_skill_directory(src_skill_dir, dest_skill_dir, dry_run=dry_run)
         
         if mod_count > 0 or del_count > 0:
@@ -580,7 +573,31 @@ def run_sync(target_skill: str = None, dry_run: bool = False, delay: int = 2) ->
         else:
             print(f"[✓] [保持最新] {name} ({version}): {same_count} 个文件完全一致")
             
-    readme_updated = update_readme_matrix(skills_meta, dry_run=dry_run)
+    # README 始终以完整纳管清单为基准，不能只使用本次同步的技能子集。
+    # Dry-run 中用将要同步的有效源文件模拟目标状态；其他技能读取已发布入口。
+    skills_meta = []
+    missing_entries = []
+    for item in skills_list:
+        name = item["name"]
+        entry = REPO_DIR / "skills" / name / "SKILL.md"
+        source_entry = source_root / name / "SKILL.md"
+        if dry_run and (not target_skill or target_skill == name) and source_entry.is_file():
+            entry = source_entry
+        if not entry.is_file():
+            missing_entries.append(name)
+            continue
+        fm = parse_frontmatter(entry)
+        skills_meta.append({
+            "name": name,
+            "description": fm.get("description", item.get("category", "营销策略分析")),
+            "category": item.get("category", "营销策略")
+        })
+
+    if missing_entries:
+        print(f"[警告] 以下纳管技能入口尚未发布，保留原 README 矩阵: {', '.join(missing_entries)}")
+        readme_updated = False
+    else:
+        readme_updated = update_readme_matrix(skills_meta, dry_run=dry_run)
     if readme_updated:
         print("[✓] README.md 专区技能索引表格已同步更新")
         

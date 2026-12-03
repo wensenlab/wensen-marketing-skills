@@ -80,33 +80,52 @@
 
 ### 方式 1：一键挂载至本机主流 Agent 环境（推荐，秒级生效）
 
-先将本仓库克隆至本地任意目录：
+以下示例统一将本仓库克隆至 `~/wensen-marketing-skills`；若使用其他目录，请同步调整 `repo` 变量。
 ```bash
 git clone https://github.com/wensenlab/wensen-marketing-skills.git ~/wensen-marketing-skills
 ```
 
-根据你日常使用的主力工具，执行对应的一行命令即可完成全量 21 个技能的软链接挂载：
+在 Bash 或 Zsh 中定义以下挂载函数（仅挂载含 `SKILL.md` 的目录；已有同名文件、目录或不同目标的软链接时跳过，不覆盖）：
 
-* **Claude Code**：
-  ```bash
-  mkdir -p ~/.claude/skills && for skill in ~/wensen-marketing-skills/skills/*; do [ -d "$skill" ] && ln -sfn "$skill" ~/.claude/skills/$(basename "$skill"); done
-  ```
-* **Codex**：
-  ```bash
-  mkdir -p ~/.codex/skills && for skill in ~/wensen-marketing-skills/skills/*; do [ -d "$skill" ] && ln -sfn "$skill" ~/.codex/skills/$(basename "$skill"); done
-  ```
-* **Google Antigravity (AGY)**：
-  ```bash
-  mkdir -p ~/.gemini/antigravity/skills && for skill in ~/wensen-marketing-skills/skills/*; do [ -d "$skill" ] && ln -sfn "$skill" ~/.gemini/antigravity/skills/$(basename "$skill"); done
-  ```
-* **Cursor / 项目级通用挂载**：
-  ```bash
-  # 全局通用挂载
-  mkdir -p ~/.agents/skills && for skill in ~/wensen-marketing-skills/skills/*; do [ -d "$skill" ] && ln -sfn "$skill" ~/.agents/skills/$(basename "$skill"); done
+```bash
+repo="$HOME/wensen-marketing-skills"
+link_skills() {
+  local target="$1" skill dest
+  [ -d "$repo/skills" ] || { printf '技能源目录不存在：%s\n' "$repo/skills" >&2; return 1; }
+  mkdir -p "$target" || return 1
+  for skill in "$repo"/skills/*; do
+    [ -d "$skill" ] && [ -f "$skill/SKILL.md" ] || continue
+    dest="$target/$(basename "$skill")"
+    if [ -L "$dest" ] || [ -e "$dest" ]; then
+      if [ -L "$dest" ] && [ "$(readlink "$dest")" = "$skill" ]; then
+        continue
+      fi
+      printf '跳过同名路径：%s\n' "$dest" >&2
+      continue
+    fi
+    ln -s "$skill" "$dest" || return 1
+  done
+}
+```
 
-  # 或在当前具体工程项目根目录下挂载
-  mkdir -p .cursor/skills && for skill in ~/wensen-marketing-skills/skills/*; do [ -d "$skill" ] && ln -sfn "$skill" .cursor/skills/$(basename "$skill"); done
-  ```
+按需执行对应命令（项目级挂载请先进入项目根目录）：
+
+```bash
+# Claude Code（全局）
+link_skills "$HOME/.claude/skills"
+# Codex（全局）
+link_skills "$HOME/.agents/skills"
+# Google Antigravity（全局）
+link_skills "$HOME/.gemini/config/skills"
+# Cursor（全局）
+link_skills "$HOME/.cursor/skills"
+# 项目级共享目录（支持该路径的 Agent，例如 Codex、Cursor、Antigravity）
+link_skills ".agents/skills"
+# Cursor 项目级专用目录（适用于支持该路径的版本）
+link_skills ".cursor/skills"
+```
+
+路径依据：[Claude Code](https://code.claude.com/docs/en/skills)、[Codex](https://developers.openai.com/codex/skills)、[Antigravity](https://antigravity.google/docs/skills)、[Agent 路径兼容表](https://github.com/vercel-labs/skills/blob/main/docs/agents.md)。不同客户端版本的发现路径可能有差异，挂载后请在对应 Agent 内确认技能已被识别。
 
 ---
 
@@ -116,11 +135,11 @@ git clone https://github.com/wensenlab/wensen-marketing-skills.git ~/wensen-mark
 
 ```bash
 # 从 GitHub 仓库一键安装至本地中央技能库
-skills-manager-cli skills install https://github.com/wensenlab/wensen-marketing-skills.git --subpath skills/brand-strategy-analyst
+skills-manager-cli skills install https://github.com/wensenlab/wensen-marketing-skills/tree/main/skills/brand-strategy-analyst
 
 # 部署至指定 Agent 环境
-skills-manager-cli skills deploy --agent claude_code brand-strategy-analyst
-skills-manager-cli skills deploy --agent antigravity brand-strategy-analyst
+skills-manager-cli skills deploy brand-strategy-analyst --agent claude_code
+skills-manager-cli skills deploy brand-strategy-analyst --agent antigravity
 ```
 
 ---
@@ -128,7 +147,7 @@ skills-manager-cli skills deploy --agent antigravity brand-strategy-analyst
 ### 方式 3：按需单个复制使用
 
 如果你只需要其中的某一个技能（例如只想要《广告法极限词排雷》或《反向 Brief》）：
-直接把对应的技能文件夹（如 `skills/ad-law-compliance-guard`）复制到你当前项目的 `.agents/skills/` 目录下即可，无任何外部构建依赖。
+直接将对应的完整技能文件夹（如 `skills/ad-law-compliance-guard`，含入口及参考资料）复制到目标 Agent 支持的技能目录即可，例如 Codex 项目的 `.agents/skills/`，或 Claude Code 项目的 `.claude/skills/`。无需额外构建步骤。
 
 ---
 
@@ -144,7 +163,7 @@ skills-manager-cli skills deploy --agent antigravity brand-strategy-analyst
 
 ## 📁 专区目录结构规范
 
-每个技能均包含完整、严谨的工程资产交付结构：
+每个技能均包含完整、严谨的工程资产交付结构（下方为部分参考文件示例）：
 
 ```
 wensen-marketing-skills/
@@ -162,6 +181,12 @@ wensen-marketing-skills/
             ├── deep-persona-guide.md      # 深度人群画像心智切片指南
             └── negative-dictionary.md     # 策略黑话过滤与正向替换词典
 ```
+
+---
+
+## 🔄 维护者同步说明
+
+`sync_marketing_skills.py` 以 Manifest 指定的本地 Skills Manager 中央库为权威源，单向镜像至仓库；直接修改仓库 `skills/` 下的文件可能被下一次自动同步覆盖。维护者合并仓库侧的 Skill 修正前，应暂停本地自动备份，核对并将相同改动合入中央库（保留本地未发布修改），再拉取合并结果，运行 `python3 sync_marketing_skills.py --dry-run sync` 检查差异，确认无意外覆盖后恢复自动备份。不要用整目录覆盖本地中央库。
 
 ---
 
